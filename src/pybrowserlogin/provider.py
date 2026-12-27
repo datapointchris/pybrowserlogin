@@ -87,7 +87,7 @@ class ProviderConnection:
                 timeout=PROVIDER_TIMEOUT_SECONDS,
                 follow_redirects=False,
             )
-        except httpx2.HTTPError as error:
+        except (httpx2.HTTPError, httpx2.InvalidURL) as error:
             raise ProviderError(f'{method} {url} failed: {error}') from error
         try:
             document = response.json()
