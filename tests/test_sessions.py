@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import datetime as dt
+import logging
 from dataclasses import dataclass
 from dataclasses import field
 from typing import NoReturn
 from urllib.parse import urlencode
 
+import httpx2
 import pytest
 from fastapi import FastAPI
 from fastapi import HTTPException
@@ -16,10 +18,13 @@ from fastapi.testclient import TestClient
 
 from pybrowserlogin import CSRF_HEADER
 from pybrowserlogin import DEFAULT_ABSOLUTE_TIMEOUT
+from pybrowserlogin import Connecting
 from pybrowserlogin import NoCSRFHeader
 from pybrowserlogin import NoSession
+from pybrowserlogin import NotReady
 from pybrowserlogin import ProviderError
 from pybrowserlogin import Sessions
+from pybrowserlogin import connecting
 from pybrowserlogin.fastapi_routes import router
 from pybrowserlogin.login import s256_challenge
 from pybrowserlogin.provider import ProviderConnection
@@ -33,7 +38,7 @@ SESSION_COOKIE = '__Host-Http-session'
 WITH_CSRF = {CSRF_HEADER: '1'}
 
 
-def app_for(sessions: Sessions) -> FastAPI:
+def app_for(sessions: Sessions | Connecting) -> FastAPI:
     """An API serving the login routes and one route its front end's script reads."""
     app = FastAPI()
     app.include_router(router(sessions))
@@ -46,6 +51,8 @@ def app_for(sessions: Sessions) -> FastAPI:
             raise HTTPException(401) from None
         except NoCSRFHeader:
             raise HTTPException(403) from None
+        except NotReady:
+            raise HTTPException(503) from None
         return {
             'subject': identity.subject,
             'username': identity.username,
@@ -256,3 +263,37 @@ def test_the_provider_refuses_a_whole_request_and_one_without_pkce() -> None:
 def test_a_config_that_cannot_work_is_refused(fields) -> None:
     with pytest.raises(ValueError):
         Provider().config(UnreadableStore(), **fields)
+
+
+def test_a_connecting_login_refuses_only_what_needs_the_provider_until_it_is_read(database) -> None:
+    tab = browser(app_for(Connecting(Provider().config(database.store()))))
+
+    refused = tab.get('/api/auth/login')
+    assert (refused.status_code, refused.headers['retry-after']) == (503, '30')
+    assert tab.get('/api/me', headers=WITH_CSRF).status_code == 401, 'a request with no session is NoSession, as a bearer API needs'
+
+    tab.cookies.set(SESSION_COOKIE, 'from before a restart', domain='app.example')
+    assert tab.get('/api/me', headers=WITH_CSRF).status_code == 503
+    assert tab.post('/api/auth/logout', headers=WITH_CSRF).status_code == 503
+    assert tab.cookies[SESSION_COOKIE] == 'from before a restart', 'a logout before the login is ready cleared a session that may be sound'
+
+
+def test_a_connecting_login_retries_until_the_provider_answers(database, monkeypatch, caplog) -> None:
+    monkeypatch.setattr(connecting, 'FIRST_RETRY', dt.timedelta(milliseconds=1))
+    monkeypatch.setattr(connecting, 'LAST_RETRY', dt.timedelta(milliseconds=2))
+    provider = Provider()
+    outage = iter(range(2))
+
+    def through_an_outage(request: httpx2.Request) -> httpx2.Response:
+        if next(outage, None) is not None:
+            raise httpx2.ConnectError('[Errno 111] Connection refused', request=request)
+        return provider.respond(request)
+
+    login = Connecting(provider.config(database.store(), http_client=httpx2.Client(transport=httpx2.MockTransport(through_an_outage))))
+    caplog.set_level(logging.INFO, logger='pybrowserlogin')
+    login.run()
+
+    assert [record.levelname for record in caplog.records if record.name.startswith('pybrowserlogin')] == ['WARNING', 'WARNING', 'INFO']
+    tab = browser(app_for(login))
+    assert tab.get(provider.approve(start_login(tab))).status_code == 303
+    assert tab.get('/api/me', headers=WITH_CSRF).status_code == 200

@@ -22,6 +22,10 @@ ever reaches JavaScript, and none is kept.
     )
     identity = sessions.authenticate(request)  # NoSession, or NoCSRFHeader
 
+`Sessions.new` reads the provider's discovery document before it returns, and
+raises `ProviderError` where it cannot. `Connecting` reads it in the background
+instead, so an API built with one starts while the provider is down.
+
 The FastAPI routes live in `pybrowserlogin.fastapi_routes`, installed with the
 `fastapi` extra. Every other module imports no web framework.
 """
@@ -35,9 +39,11 @@ from pybrowserlogin.config import DEFAULT_ABSOLUTE_TIMEOUT
 from pybrowserlogin.config import DEFAULT_IDLE_TIMEOUT
 from pybrowserlogin.config import DEFAULT_SCOPES
 from pybrowserlogin.config import Config
+from pybrowserlogin.connecting import Connecting
 from pybrowserlogin.errors import BrowserLoginError
 from pybrowserlogin.errors import NoCSRFHeader
 from pybrowserlogin.errors import NoSession
+from pybrowserlogin.errors import NotReady
 from pybrowserlogin.errors import ProviderError
 from pybrowserlogin.sessions import Sessions
 from pybrowserlogin.store import Identity
@@ -57,11 +63,13 @@ __all__ = [
     'BrowserLoginError',
     'BrowserRequest',
     'Config',
+    'Connecting',
     'Identity',
     'Key',
     'LoginAttempt',
     'NoCSRFHeader',
     'NoSession',
+    'NotReady',
     'ProviderError',
     'Session',
     'Sessions',

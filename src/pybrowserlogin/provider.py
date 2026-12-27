@@ -31,6 +31,13 @@ USER_AGENT = 'pybrowserlogin (+https://github.com/datapointchris/pybrowserlogin)
 ASYMMETRIC_ALGORITHMS = frozenset({'RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512', 'ES256', 'ES384', 'ES512', 'EdDSA'})
 
 
+class ProviderRefusesClient(ProviderError):
+    """A discovery document that rules this client out, which only a change at the provider mends.
+
+    `Connecting.run` logs it at ERROR, where a failure a retry may mend is a WARNING.
+    """
+
+
 @dataclass(frozen=True)
 class ProviderMetadata:
     """What the discovery document says, as far as a login reads it."""
@@ -120,10 +127,10 @@ def discover(connection: ProviderConnection, issuer: str) -> ProviderMetadata:
         raise ProviderError(f'{issuer} advertises no {", ".join(missing)}')
     methods = document.get('token_endpoint_auth_methods_supported') or ['client_secret_basic']
     if 'client_secret_basic' not in methods:
-        raise ProviderError(f'{issuer} does not accept client_secret_basic at its token endpoint, only {methods}')
+        raise ProviderRefusesClient(f'{issuer} does not accept client_secret_basic at its token endpoint, only {methods}')
     algorithms = ASYMMETRIC_ALGORITHMS.intersection(document.get('id_token_signing_alg_values_supported') or ['RS256'])
     if not algorithms:
-        raise ProviderError(f'{issuer} signs ID tokens with no asymmetric algorithm')
+        raise ProviderRefusesClient(f'{issuer} signs ID tokens with no asymmetric algorithm')
     return ProviderMetadata(
         issuer=issuer,
         authorization_endpoint=document['authorization_endpoint'],

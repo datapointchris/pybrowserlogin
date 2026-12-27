@@ -41,6 +41,20 @@ def utc_now() -> dt.datetime:
     return dt.datetime.now(dt.UTC)
 
 
+def presented_session(request: BrowserRequest) -> str:
+    """The secret of the session cookie the request presents with the CSRF header.
+
+    Raises `NoSession` where it carries no session cookie, and `NoCSRFHeader`
+    where the cookie arrives without the header. Nothing reads the store.
+    """
+    secret = request.cookies.get(SESSION_COOKIE, '')
+    if not secret:
+        raise NoSession('the request carries no session cookie')
+    if header_value(request.headers, CSRF_HEADER) != CSRF_HEADER_VALUE:
+        raise NoCSRFHeader(f'the request carries the session cookie without the {CSRF_HEADER} header')
+    return secret
+
+
 class Sessions:
     """Logs browsers in through one provider and authenticates their requests.
 
@@ -107,13 +121,7 @@ class Sessions:
         timeout, has ended. A request on a live session moves its idle deadline,
         writing the store at most once per `TOUCH_INTERVAL`.
         """
-        secret = request.cookies.get(SESSION_COOKIE, '')
-        if not secret:
-            raise NoSession('the request carries no session cookie')
-        if header_value(request.headers, CSRF_HEADER) != CSRF_HEADER_VALUE:
-            raise NoCSRFHeader(f'the request carries the session cookie without the {CSRF_HEADER} header')
-
-        key = key_of(secret)
+        key = key_of(presented_session(request))
         session = self.config.store.load_session(key)
         if session is None:
             raise NoSession('the session cookie names no session')

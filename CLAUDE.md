@@ -19,11 +19,12 @@ Every module sits under `src/pybrowserlogin/`, and the tests under `tests/`.
 | Path | Holds |
 | --- | --- |
 | `__init__.py` | The public names, as `__all__` lists them |
-| `errors.py` | `BrowserLoginError`, `NoSession`, `NoCSRFHeader`, `ProviderError` |
+| `errors.py` | `BrowserLoginError`, `NoSession`, `NoCSRFHeader`, `NotReady`, `ProviderError` |
 | `config.py` | `Config`, its defaults and its validation |
-| `provider.py` | `ProviderConnection`, the one door to the provider, and discovery |
+| `provider.py` | `ProviderConnection`, the one door to the provider, discovery, and `ProviderRefusesClient` |
 | `browser.py` | `BrowserRequest`, `Answer`, the cookie policy, the refusal page |
 | `sessions.py` | `Sessions`: `new`, `login`, `callback`, `authenticate`, `logout` |
+| `connecting.py` | `Connecting`: `run` builds the `Sessions` in the background, and each method answers before then |
 | `login.py` | The attempt cookie, PKCE S256, the pushed request, `return_to` checking |
 | `callback.py` | The browser binding, the RFC 9207 issuer check, redemption, ID token verification |
 | `store.py` | `Store`, `Key`, `Session`, `LoginAttempt`, `Identity` |
@@ -59,6 +60,12 @@ Every module sits under `src/pybrowserlogin/`, and the tests under `tests/`.
   sets the timeout, the User-Agent and the refusal to follow a redirect on the
   request itself, so a client the caller passes carries them too. PyJWT never
   fetches keys itself.
+- **Each `Connecting` method reads `sessions` once, into a local.** `run`
+  publishes the `Sessions` in one assignment, so a request that found it
+  absent never calls into it, and one that found it calls into a whole one.
+- **A request presenting no session is `NoSession` before a `Connecting` is
+  ready.** An API that also takes bearer tokens then still answers it with
+  its challenge, rather than a 503.
 - **The SQLite store never commits.** The caller's `write` context manager owns
   the transaction. A `commit()` here would end an application's
   `BEGIN IMMEDIATE` early, and its own `COMMIT` would then fail.
@@ -80,8 +87,18 @@ Every module sits under `src/pybrowserlogin/`, and the tests under `tests/`.
 - The library logs through the `pybrowserlogin` logger, and `Config` takes no logger.
 - The ID token's keys are read on each login rather than cached, and every
   request sets its own timeout, so no client is refused for lacking one.
-- There is no `Connecting`. `Sessions.new` raises `ProviderError` where the
-  provider cannot be read at start.
+- `Connecting` takes no `open_store`. `Config` holds the store, and
+  `SqliteStore` opens nothing when built, so `run` retries the provider alone.
+- `run` takes a `threading.Event` to stop on, where gobrowserlogin's `Run`
+  takes a context, and `is_ready` is a bool where `Ready` is an error.
+- A `Connecting` not ready yet answers a logout holding a session with a 503
+  `Answer`, where gobrowserlogin returns `ErrNotReady`. `Sessions.logout`
+  already answers a store failure with a 503 `Answer`, so the router needs no
+  new branch.
+- `discover` raises `ProviderRefusesClient` where the provider rejects
+  `client_secret_basic` or signs with no asymmetric algorithm, and `run` logs
+  it at ERROR. gobrowserlogin marks the first of those alone, and checks no
+  signing algorithm at discovery.
 - `testing.Provider` ships in the package, where gobrowserlogin keeps its
   provider in a test file no adopter can import.
 - When the store fails as the callback takes the attempt, the attempt cookie
