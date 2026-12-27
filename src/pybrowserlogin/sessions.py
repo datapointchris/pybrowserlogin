@@ -105,7 +105,7 @@ class Sessions:
 
         A session unused for the idle timeout, or older than the absolute
         timeout, has ended. A request on a live session moves its idle deadline,
-        writing the store at most once a minute.
+        writing the store at most once per `TOUCH_INTERVAL`.
         """
         secret = request.cookies.get(SESSION_COOKIE, '')
         if not secret:
@@ -126,7 +126,7 @@ class Sessions:
             raise NoSession('the session has ended')
         if now - session.seen_at >= TOUCH_INTERVAL:
             # The request is authenticated whether or not this lands. A failed
-            # write costs the session up to a minute of idle time.
+            # write costs the session up to a TOUCH_INTERVAL of idle time.
             try:
                 self.config.store.touch_session(key, now, self.config.session_expires_at(session.created_at, now))
             except Exception as error:

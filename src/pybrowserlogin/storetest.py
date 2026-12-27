@@ -10,9 +10,8 @@
 
 `check_store` calls `new_store` once for each case and expects a store holding
 nothing, so a store that keeps rows between calls needs a fresh database or
-schema for each. Times are compared to the second. `Sessions` counts every
-timeout in minutes, so a store that keeps times to the second keeps what it
-needs.
+schema for each. Times are compared to the second, which is the precision
+`Store` asks for.
 """
 
 from __future__ import annotations

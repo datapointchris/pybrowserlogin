@@ -92,7 +92,7 @@ class Session:
     """When the login completed. The absolute timeout runs from it."""
 
     seen_at: dt.datetime
-    """When a request last used the session, to within a minute. The idle timeout runs from it."""
+    """When a request last used the session, to within `sessions.TOUCH_INTERVAL`. The idle timeout runs from it."""
 
     expires_at: dt.datetime
     """The earlier of the two timeouts, as configured when the session was last written.
@@ -117,7 +117,7 @@ class LoginAttempt:
     """The path on this site the browser goes to after login."""
 
     expires_at: dt.datetime
-    """When the attempt stops being accepted: ten minutes after it began."""
+    """When the attempt stops being accepted: `browser.ATTEMPT_LIFETIME` after it began."""
 
 
 class Store(Protocol):

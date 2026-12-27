@@ -17,10 +17,10 @@ DEFAULT_SCOPES = ('openid', 'profile')
 """What a login asks for by default. openid makes it an OIDC login, and profile yields the username and display name."""
 
 DEFAULT_IDLE_TIMEOUT = dt.timedelta(hours=2)
-"""Ends a session no request has used for two hours."""
+"""Ends a session no request has used for this long."""
 
 DEFAULT_ABSOLUTE_TIMEOUT = dt.timedelta(hours=12)
-"""Ends a session twelve hours after its login, however busy it is.
+"""Ends a session this long after its login, however busy it is.
 
 A login after that goes back to the provider, which is what notices a user who
 was disabled there.

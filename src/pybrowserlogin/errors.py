@@ -11,7 +11,11 @@ from __future__ import annotations
 
 
 class BrowserLoginError(Exception):
-    """Base class for every error this package raises."""
+    """Base class for what `Sessions` raises about a browser or the provider: `NoSession`, `NoCSRFHeader` and `ProviderError`.
+
+    A `Config` that cannot work raises `ValueError`. A store's own failure
+    passes through as the store raised it, `SqliteStore`'s as a `sqlite3` error.
+    """
 
 
 class NoSession(BrowserLoginError):

@@ -18,7 +18,7 @@ Every module sits under `src/pybrowserlogin/`, and the tests under `tests/`.
 
 | Path | Holds |
 | --- | --- |
-| `__init__.py` | The public names: `Sessions`, `Config`, `Identity`, `CSRF_HEADER`, the errors |
+| `__init__.py` | The public names, as `__all__` lists them |
 | `errors.py` | `BrowserLoginError`, `NoSession`, `NoCSRFHeader`, `ProviderError` |
 | `config.py` | `Config`, its defaults and its validation |
 | `provider.py` | `ProviderConnection`, the one door to the provider, and discovery |

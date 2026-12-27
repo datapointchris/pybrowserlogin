@@ -173,7 +173,7 @@ overwrite each other's.
 `callback` refuses an answer whose state this browser holds no cookie for. A
 code obtained in an attacker's browser therefore cannot log a victim's browser
 in to the attacker's account. The attempt is deleted as it is read, so each
-code completes one login at most. An attempt older than ten minutes is
+code completes one login at most. An attempt that has outlived its lifetime is
 refused.
 
 `return_to` must be a path on this site. A full URL, `//host`, a backslash or a
@@ -241,11 +241,13 @@ alone falls short when the API shares its site with other applications, as RFC
 the cookie. The header is checked before the store is read, so a forged request
 costs no query.
 
-**Lifetimes.** A session ends after `idle_timeout` with no request, two hours
-by default. It also ends `absolute_timeout` after its login however busy it
-is, twelve hours by default. Both are checked against the configuration on
-every request, so a shortened timeout reaches sessions already stored. A
-request moves the idle deadline, writing the store at most once a minute.
+**Lifetimes.** A session ends after `idle_timeout` with no request, which
+defaults to `DEFAULT_IDLE_TIMEOUT`. It also ends `absolute_timeout` after its
+login however busy it is, which defaults to `DEFAULT_ABSOLUTE_TIMEOUT`. Both
+are checked against the configuration on every request, so a shortened timeout
+reaches sessions already stored. A request moves the idle deadline. The store
+is written at most once per `sessions.TOUCH_INTERVAL`, rather than on every
+request.
 
 The absolute timeout is what sends a user back to the provider. A user
 disabled there keeps a session here until it runs out. Where the provider still
@@ -353,7 +355,7 @@ def test_the_store_keeps_the_contract(tmp_path):
 
 It raises `AssertionError` naming the first case the store breaks. Each case
 opens its own store, and expects it to hold nothing. Times are compared to the
-second, because every timeout is counted in minutes.
+second, which is the precision `Store` asks for.
 
 ## `testing` — an application tests its login against a provider in the test process
 
@@ -383,9 +385,10 @@ def test_a_browser_logs_in(store):
     assert browser.get('/api/items', headers={'X-CSRF': '1'}).status_code == 200
 ```
 
-`approve(location, issuer=None)` answers naming no issuer, and any other
-`issuer` names that one, to test the mix-up refusal. `Provider(push=False)`
-advertises no pushed request endpoint, as some development providers do.
+`approve(location)` answers naming this provider as the issuer. Pass
+`issuer=None` to name no issuer, or any other `issuer` to name that one, to
+test the mix-up refusal. `Provider(push=False)` advertises no pushed request
+endpoint, as some development providers do.
 
 ## What it deliberately does not do
 
