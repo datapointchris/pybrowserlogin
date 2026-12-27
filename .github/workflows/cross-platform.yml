@@ -9,12 +9,12 @@ permissions:
   contents: read
 
 jobs:
-  # FastAPI is an extra, so every other module must import without it.
+  # FastAPI and psycopg are extras, so every other module must import without them.
   cross-platform:
     uses: datapointchris/reusable-workflows/.github/workflows/cross-platform.yml@v1
     with:
       stack: python
       core-modules: >-
         pybrowserlogin pybrowserlogin.sessions pybrowserlogin.sqlitestore
-        pybrowserlogin.storetest pybrowserlogin.testing
+        pybrowserlogin.postgresstore pybrowserlogin.storetest pybrowserlogin.testing
       extras-modules: pybrowserlogin.fastapi_routes
