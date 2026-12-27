@@ -1,8 +1,9 @@
 """What a store keeps for a login, and the protocol every store implements.
 
 The store keeps login attempts and sessions on the server, where script in the
-page cannot reach them. `pybrowserlogin.sqlitestore` is the implementation for
-SQLite, and `pybrowserlogin.storetest` checks any implementation against what
+page cannot reach them. `pybrowserlogin.postgresstore` and
+`pybrowserlogin.sqlitestore` are the implementations for PostgreSQL and SQLite,
+and `pybrowserlogin.storetest` checks any implementation against what
 `Sessions` relies on.
 """
 

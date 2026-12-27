@@ -29,6 +29,7 @@ else imports a web framework.
 
 ```bash
 pip install 'pybrowserlogin[fastapi]'   # or: uv add 'pybrowserlogin[fastapi]'
+pip install 'pybrowserlogin[fastapi,postgres]'   # with psycopg and its pool, for the PostgreSQL store
 ```
 
 Python 3.11 or later, and SQLite 3.35 or later for the SQLite store.
@@ -173,8 +174,8 @@ Otherwise every login asks the user to approve their own application.
 | How does the API start while the provider is down | `Connecting`, then `Connecting.run` | the provider's discovery document, retried in the background |
 | How do the routes reach FastAPI | `pybrowserlogin.fastapi_routes.router` | — |
 | How do they reach another framework | `BrowserRequest` in, `Answer` out | — |
-| Where do sessions live | `Store`, `pybrowserlogin.sqlitestore.SqliteStore` | SQLite, through the application's connections |
-| What tables does that need | `pybrowserlogin.sqlitestore.SCHEMA` | — |
+| Where do sessions live | `Store`, `pybrowserlogin.postgresstore.PostgresStore`, `pybrowserlogin.sqlitestore.SqliteStore` | PostgreSQL or SQLite, through the application's connections |
+| What tables does that need | `pybrowserlogin.postgresstore.SCHEMA`, `pybrowserlogin.sqlitestore.SCHEMA` | — |
 | Does a store of my own keep what the sessions need | `pybrowserlogin.storetest.check_store` | the store under test |
 | How does an application test its login | `pybrowserlogin.testing.Provider` | nothing outside the test process |
 
@@ -318,8 +319,8 @@ bearer tokens answers it with its 401 challenge.
 
 `run` retries the provider alone. `Config` holds a store that is already
 built, so a store's own failure at start is the application's to handle.
-`SqliteStore` checks its tables when it is built, and raises where the
-database lacks them.
+`SqliteStore` and `PostgresStore` each check their tables when built, and
+raise where the database lacks them.
 
 `is_ready` is true once `run` has built the `Sessions`. Keep it out of a
 readiness probe where the API serves anything without the login, or a provider
@@ -400,10 +401,40 @@ comparing two as text compares their times.
 `login` deletes expired attempts and sessions each time it runs. A login is
 rare, so the tables stay small without the application scheduling anything.
 
+## `postgresstore` — one pool, and the application's transactions
+
+`PostgresStore` takes one callable, returning a context manager that yields a
+DB-API connection. psycopg_pool's `ConnectionPool.connection` is one. Its block
+commits when it ends without an exception, and rolls back otherwise. The store
+never commits itself, so the transaction stays the application's:
+
+```python
+import os
+
+from psycopg_pool import ConnectionPool
+from pybrowserlogin.postgresstore import SCHEMA, PostgresStore
+
+pool = ConnectionPool(os.environ['DATABASE_URL'], open=True)
+with pool.connection() as connection:
+    connection.execute(SCHEMA)  # IF NOT EXISTS, so safe on every open
+store = PostgresStore(connections=pool.connection)
+```
+
+`SCHEMA` creates `browser_login_attempts` and `browser_sessions`, the tables
+gobrowserlogin's PostgreSQL store keeps. Copy it into a migration, or run it on
+every open. `PostgresStore` checks every column it uses when it is built. A
+database missing them raises the driver's own error, such as psycopg's
+`UndefinedTable`, with a note naming `SCHEMA`.
+
+The store imports no driver. It writes `%s` placeholders, and passes the
+identity to the database as text, so it relies on no driver's JSON adaptation.
+The `postgres` extra installs psycopg and its pool. psycopg needs libpq, so add
+`psycopg[binary]` where the system has none.
+
 ## `storetest` — a store for another database runs the same contract test
 
 When you write a `Store` for another database, run `check_store` from its
-test. `SqliteStore` passes the same check:
+test. `SqliteStore` and `PostgresStore` pass the same check:
 
 ```python
 from pybrowserlogin.storetest import check_store
@@ -467,4 +498,4 @@ a provider capability not every provider has.
 It is not a general OIDC client. [Authlib](https://authlib.org/) is one.
 
 The Go library [gobrowserlogin](https://github.com/datapointchris/gobrowserlogin)
-holds the same design for a Go web API, and its SQLite store keeps the same tables.
+holds the same design for a Go web API, and its SQLite and PostgreSQL stores keep the same tables.

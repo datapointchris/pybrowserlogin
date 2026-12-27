@@ -29,6 +29,7 @@ Every module sits under `src/pybrowserlogin/`, and the tests under `tests/`.
 | `callback.py` | The browser binding, the RFC 9207 issuer check, redemption, ID token verification |
 | `store.py` | `Store`, `Key`, `Session`, `LoginAttempt`, `Identity` |
 | `sqlitestore.py` | `SqliteStore` on the caller's write and read callables, and `SCHEMA` |
+| `postgresstore.py` | `PostgresStore` on the caller's connection callable, such as a pool's, and `SCHEMA` |
 | `storetest.py` | `check_store`, the contract every `Store` passes, exported for stores in other packages |
 | `fastapi_routes.py` | `router`: login, callback and logout as FastAPI routes. The only module importing FastAPI |
 | `testing.py` | `Provider`: an in-process provider refusing what a strict one refuses, exported for adopters' tests |
@@ -70,16 +71,21 @@ Every module sits under `src/pybrowserlogin/`, and the tests under `tests/`.
   local.** `run` publishes the `Sessions` in one assignment, so a request that
   found it absent never calls into it, and one that found it calls into a
   whole one.
-- **The SQLite store never commits.** The caller's `write` context manager owns
-  the transaction. A `commit()` here would end an application's
+- **Neither store commits.** The caller's context manager owns the
+  transaction: `SqliteStore`'s `write`, and `PostgresStore`'s `connections`.
+  A `commit()` in the SQLite store would end an application's
   `BEGIN IMMEDIATE` early, and its own `COMMIT` would then fail.
+- **`postgresstore` imports no driver.** It writes `%s` placeholders and casts
+  the identity to and from `jsonb` as text, so its statements need nothing of
+  psycopg's own adaptation.
 - **FastAPI stays confined to `fastapi_routes.py`,** installed through the
   `fastapi` extra. `cross-platform.yml` imports every other module without it.
 - **The floor is Python 3.11.** CI tests it.
 - **Each dependency earns its place.** This is the credential path. `httpx2`
   speaks to the provider. `pyjwt[crypto]` verifies ID tokens, and its
   `cryptography` signs them in `testing.py`. Both reach the network only
-  through `Config.http_client`.
+  through `Config.http_client`. The `postgres` extra installs `psycopg[pool]`
+  for the README's example, and no module imports it.
 
 ## Where it differs from gobrowserlogin
 
@@ -110,8 +116,20 @@ Every module sits under `src/pybrowserlogin/`, and the tests under `tests/`.
 - When the store fails as the callback takes the attempt, the attempt cookie
   stays, so a reload can still finish the login. gobrowserlogin clears the
   cookie before the take, and loses that login.
+- `PostgresStore` takes a callable returning a context manager that yields a
+  DB-API connection, where gobrowserlogin's takes a `*sql.DB`. DB-API defines
+  no pool, and a pool's checkout method is such a callable.
+- A database without `postgresstore.SCHEMA` raises the driver's own error with
+  a note naming `SCHEMA`, where gobrowserlogin wraps the error in its own.
+  `SCHEMA` is `IF NOT EXISTS`, as `sqlitestore.SCHEMA` is, so it can run on
+  every open. gobrowserlogin's `schema.sql` is not.
 
 ## The tests run by hand before a commit
 
 The commit hooks lint and type-check but run no tests. Run `uv run pytest`
 before committing. CI runs the suite on every pull request.
+
+`test_postgresstore.py` starts a PostgreSQL container, so it needs Docker.
+Where `TEST_DATABASE_URL` is set, it creates a database of its own on that
+server instead, and drops it at the end. The URL's user must be able to create
+databases.

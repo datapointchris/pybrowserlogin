@@ -31,6 +31,9 @@ dependencies = [
 
 [project.optional-dependencies]
 fastapi = ["fastapi>=0.133.0"]
+# The driver and pool the README's PostgresStore example uses. postgresstore
+# itself imports no driver, so any PostgreSQL driver taking %s works.
+postgres = ["psycopg[pool]>=3.3.11"]
 
 [project.urls]
 Repository = "https://github.com/datapointchris/pybrowserlogin"
@@ -43,8 +46,10 @@ dev = [
     "fastapi>=0.133.0",
     "mypy>=1.10.0",
     "pre-commit>=4.3.0",
+    "psycopg[binary,pool]>=3.3.11",
     "pytest>=8.0.0",
     "ruff==0.17.1",
+    "testcontainers>=4.16.0",
 ]
 
 

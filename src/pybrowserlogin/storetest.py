@@ -1,6 +1,6 @@
 """The contract every `Store` keeps, for a store written for another database to run from its own test.
 
-`SqliteStore` passes it, and so does a store of your own once its test reads:
+`SqliteStore` and `PostgresStore` pass it, and so does a store of your own once its test reads:
 
     from pybrowserlogin.storetest import check_store
 

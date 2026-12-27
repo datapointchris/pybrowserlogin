@@ -14,8 +14,9 @@ class BrowserLoginError(Exception):
     """Base class for what `Sessions` and `Connecting` raise about a browser or the provider.
 
     That is `NoSession`, `NoCSRFHeader` and `ProviderError`. A `Config` that
-    cannot work raises `ValueError`. A store's own failure
-    passes through as the store raised it, `SqliteStore`'s as a `sqlite3` error.
+    cannot work raises `ValueError`. A store's own failure passes through as
+    the store raised it: `SqliteStore`'s as a `sqlite3` error, and
+    `PostgresStore`'s as its driver's.
     """
 
 
