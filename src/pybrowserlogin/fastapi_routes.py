@@ -7,11 +7,12 @@
     app = FastAPI()
     app.include_router(router(sessions))
 
-Each route is a plain `def`, which FastAPI runs in its thread pool, because
-`Sessions` is synchronous. The callback is served at `Config.redirect_url`'s
-path, which is the one the provider sends the browser to. The logout answers 403
-without the CSRF header. Otherwise it clears the cookie, and answers 204, or 503
-where the store could not delete the session row.
+`router` takes a `Sessions` or a `Connecting`. Each route is a plain `def`,
+which FastAPI runs in its thread pool, because both are synchronous. The
+callback is served at `Config.redirect_url`'s path, which is the one the
+provider sends the browser to. The logout answers 403 without the CSRF header.
+Otherwise it clears the cookie, and answers 204, or 503 where the store could
+not delete the session row.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ from fastapi import Response
 
 from .browser import CSRF_HEADER
 from .browser import Answer
+from .connecting import Connecting
 from .errors import NoCSRFHeader
 from .sessions import Sessions
 
@@ -32,8 +34,8 @@ LOGIN_PATH = '/api/auth/login'
 LOGOUT_PATH = '/api/auth/logout'
 
 
-def router(sessions: Sessions, *, login_path: str = LOGIN_PATH, logout_path: str = LOGOUT_PATH) -> APIRouter:
-    """The three routes a browser logs in and out through, served by `sessions`.
+def router(sessions: Sessions | Connecting, *, login_path: str = LOGIN_PATH, logout_path: str = LOGOUT_PATH) -> APIRouter:
+    """The three routes a browser logs in and out through, served by `sessions`, a `Sessions` or a `Connecting`.
 
     The callback is served at `sessions.config.redirect_url`'s path, so the
     provider's redirect always reaches it. Mount the router with no prefix,

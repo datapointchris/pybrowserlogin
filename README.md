@@ -40,16 +40,18 @@ routes and calls `authenticate` wherever it admits a request from the front
 end's script:
 
 ```python
+import contextlib
 import os
+import threading
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-from pybrowserlogin import Config, Identity, NoCSRFHeader, NoSession, Sessions
+from pybrowserlogin import Config, Connecting, Identity, NoCSRFHeader, NoSession
 from pybrowserlogin.fastapi_routes import router
 from pybrowserlogin.sqlitestore import SqliteStore
 
 # database.write and database.read are the application's own: each returns a
 # context manager yielding a sqlite3 connection. See "sqlitestore" below.
-sessions = Sessions.new(
+login = Connecting(
     Config(
         issuer='https://auth.example.com',
         client_id='myapp-web',
@@ -60,13 +62,22 @@ sessions = Sessions.new(
     )
 )
 
-app = FastAPI()
-app.include_router(router(sessions))  # GET /api/auth/login, GET at redirect_url's path, POST /api/auth/logout
+
+@contextlib.asynccontextmanager
+async def lifespan(app: FastAPI):
+    stop = threading.Event()
+    threading.Thread(target=login.run, args=(stop,), daemon=True, name='browser-login').start()
+    yield
+    stop.set()
+
+
+app = FastAPI(lifespan=lifespan)
+app.include_router(router(login))  # GET /api/auth/login, GET at redirect_url's path, POST /api/auth/logout
 
 
 def identity(request: Request) -> Identity:
     try:
-        return sessions.authenticate(request)
+        return login.authenticate(request)
     except NoSession:
         raise HTTPException(401) from None  # the front end sends the browser to log in
     except NoCSRFHeader:
@@ -80,15 +91,23 @@ def items(who: Identity = Depends(identity)) -> list[dict]:
     ...
 ```
 
-`Sessions.new` reads the provider's discovery document, so it raises
-`ProviderError` where the provider cannot be read. `Config` checks its fields
-as it is built, and raises `ValueError` naming each problem.
+`Connecting` reads nothing from the provider when it is built, so the API
+starts while the provider is down. The lifespan starts `run` on a daemon
+thread. `run` reads the provider's discovery document, retrying until the
+provider answers, and returns once `stop` is set at shutdown. "`Connecting`"
+below says what each route answers meanwhile. `Config` checks its fields as it
+is built, and raises `ValueError` naming each problem, so a configuration that
+can never work still stops the API at start.
+
+`Sessions.new(config)` takes the same `Config` and reads the discovery document
+before it returns, raising `ProviderError` where it cannot. A script or a test
+that wants that failure at once builds the `Sessions` with it.
 
 `router` serves the callback at `redirect_url`'s path, so the provider's
 redirect always reaches it. Mount the router with no prefix, because a prefix
 moves the callback off that path. An API whose routes live under a prefix
 passes the other two paths whole:
-`router(sessions, login_path='/api/v1/auth/login', logout_path='/api/v1/auth/logout')`.
+`router(login, login_path='/api/v1/auth/login', logout_path='/api/v1/auth/logout')`.
 
 `authenticate` authenticates a script's request, which carries the CSRF
 header. A navigation cannot carry it. So the login and callback routes, the
@@ -151,6 +170,7 @@ Otherwise every login asks the user to approve their own application.
 | How does a browser log in | `Sessions.login`, then `Sessions.callback` | the provider's discovery document, its pushed request, token, key and userinfo endpoints, and the store |
 | Who sent this request | `Sessions.authenticate` | the session cookie, the CSRF header, and the store |
 | How does a browser log out | `Sessions.logout` | the session cookie, the CSRF header, and the store |
+| How does the API start while the provider is down | `Connecting`, then `Connecting.run` | the provider's discovery document, retried in the background |
 | How do the routes reach FastAPI | `pybrowserlogin.fastapi_routes.router` | — |
 | How do they reach another framework | `BrowserRequest` in, `Answer` out | — |
 | Where do sessions live | `Store`, `pybrowserlogin.sqlitestore.SqliteStore` | SQLite, through the application's connections |
@@ -270,17 +290,57 @@ It does not end the user's session at the provider. Where the provider still
 holds one, the next login completes without asking anything. Ending that
 session means sending the browser to the provider's own logout page.
 
+## `Connecting` — the API serves while the provider is down, and only the login waits
+
+`Sessions.new` reads the provider's discovery document before it returns. An
+API building it at start cannot start while the provider is down or
+restarting. Every route goes down with the login, the health route and any
+route taking a bearer token among them. Browsers already logged in lose their
+pages, although their sessions sit in the API's own store. On Kubernetes the
+pod crash-loops, and its restart backoff grows to five minutes, so the API can
+stay down past the provider's return.
+
+`Connecting(config)` reads nothing when it is built. `run(stop)` builds the
+`Sessions` in the background, retrying after each failure with a wait that
+doubles from a second to a minute. It blocks, so the lifespan in "Starting
+from scratch" starts it on a daemon thread, and sets `stop` at shutdown.
+
+Until `run` has built the `Sessions`, `login` and `callback` answer a 503 page
+with `Retry-After: 30`. A callback leaves its attempt and cookie, so a reload
+once the login is ready completes it. After that, both are the `Sessions`'
+own.
+
+`authenticate` and `logout` read the store and never the provider, so they
+answer as `Sessions`' own do from the start. A browser logged in before the
+API restarted keeps its pages through the outage, and can log out. A request
+presenting no session is `NoSession` as always, so an API that also takes
+bearer tokens answers it with its 401 challenge.
+
+`run` retries the provider alone. `Config` holds a store that is already
+built, so a store's own failure at start is the application's to handle.
+`SqliteStore` checks its tables when it is built, and raises where the
+database lacks them.
+
+`is_ready` is true once `run` has built the `Sessions`. Keep it out of a
+readiness probe where the API serves anything without the login, or a provider
+outage takes those routes down with it. `run` logs each failure to the
+`pybrowserlogin` logger. A provider that cannot be reached, answers an error
+status or answers no JSON object logs at WARNING, because a retry may mend it.
+Every other failure logs at ERROR, such as a discovery document naming another
+issuer, because only a change to the `Config` or the provider mends it. `run`
+logs `browser login ready` at INFO once it gets through.
+
 ## Another web framework reaches the same methods through `BrowserRequest` and `Answer`
 
-`Sessions` imports no web framework. Each method takes a `BrowserRequest`:
-any object with `query_params`, `cookies` and `headers` mappings. A Starlette
-or FastAPI `Request` is one as it stands. `login`, `callback` and `logout`
-return an `Answer`: a status, header lines in order, `Set-Cookie` included, and
-a body. `pybrowserlogin.fastapi_routes` is the whole adapter for FastAPI, and
+`Sessions` and `Connecting` import no web framework. Each method takes a
+`BrowserRequest`: any object with `query_params`, `cookies` and `headers`
+mappings. A Starlette or FastAPI `Request` is one as it stands. `login`,
+`callback` and `logout` return an `Answer`: a status, header lines in order,
+`Set-Cookie` included, and a body. `pybrowserlogin.fastapi_routes` is the whole adapter for FastAPI, and
 an adapter for another framework is the same few lines.
 
-`Sessions` is synchronous. An async framework runs its routes in a thread
-pool, as FastAPI does for a plain `def`.
+Both are synchronous. An async framework runs its routes in a thread pool, as
+FastAPI does for a plain `def`.
 
 ## `sqlitestore` — the application's writer, and a pool of readers
 

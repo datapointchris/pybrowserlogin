@@ -1,19 +1,20 @@
 """Exceptions raised by pybrowserlogin.
 
-`NoSession` and `NoCSRFHeader` are what `Sessions.authenticate` says about the
-browser, and they need different answers. A 401 sends the front end to log in,
-and a 403 marks a forged request or a front end missing the header. Any other
-exception from `authenticate` is the store failing, which says nothing about
-the browser.
+`NoSession` and `NoCSRFHeader` are what `authenticate` says about the browser,
+on a `Sessions` or a `Connecting`, and they need different answers. A 401
+sends the front end to log in, and a 403 marks a forged request or a front end
+missing the header. Any other exception from `authenticate` is the store
+failing, which says nothing about the browser.
 """
 
 from __future__ import annotations
 
 
 class BrowserLoginError(Exception):
-    """Base class for what `Sessions` raises about a browser or the provider: `NoSession`, `NoCSRFHeader` and `ProviderError`.
+    """Base class for what `Sessions` and `Connecting` raise about a browser or the provider.
 
-    A `Config` that cannot work raises `ValueError`. A store's own failure
+    That is `NoSession`, `NoCSRFHeader` and `ProviderError`. A `Config` that
+    cannot work raises `ValueError`. A store's own failure
     passes through as the store raised it, `SqliteStore`'s as a `sqlite3` error.
     """
 
@@ -37,6 +38,7 @@ class NoCSRFHeader(BrowserLoginError):
 class ProviderError(BrowserLoginError):
     """The provider could not be read, refused a request, or rules this client out.
 
-    `Sessions.new` raises it where discovery fails. A login that meets it
-    shows the browser a refusal page and logs the reason.
+    `Sessions.new` raises it where discovery fails, and `Connecting.run` retries
+    after it. A login that meets it shows the browser a refusal page and logs
+    the reason.
     """

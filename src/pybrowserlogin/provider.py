@@ -31,6 +31,15 @@ USER_AGENT = 'pybrowserlogin (+https://github.com/datapointchris/pybrowserlogin)
 ASYMMETRIC_ALGORITHMS = frozenset({'RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512', 'ES256', 'ES384', 'ES512', 'EdDSA'})
 
 
+class ProviderUnavailable(ProviderError):
+    """The provider could not be reached, answered an error status, or answered no JSON object.
+
+    A retry may mend it, as when a provider is restarting behind a proxy that
+    answers 502 or 404 meanwhile. So `Connecting.run` logs it at WARNING, and
+    every other failure at ERROR.
+    """
+
+
 @dataclass(frozen=True)
 class ProviderMetadata:
     """What the discovery document says, as far as a login reads it."""
@@ -87,8 +96,10 @@ class ProviderConnection:
                 timeout=PROVIDER_TIMEOUT_SECONDS,
                 follow_redirects=False,
             )
-        except (httpx2.HTTPError, httpx2.InvalidURL) as error:
+        except httpx2.InvalidURL as error:
             raise ProviderError(f'{method} {url} failed: {error}') from error
+        except httpx2.HTTPError as error:
+            raise ProviderUnavailable(f'{method} {url} failed: {error}') from error
         try:
             document = response.json()
         except ValueError:
@@ -97,9 +108,9 @@ class ProviderConnection:
             if isinstance(document, dict) and document.get('error'):
                 described = f'{document["error"]} {document.get("error_description", "")}'.strip()
                 raise ProviderError(f'{method} {url} was refused with {response.status_code}: {described}')
-            raise ProviderError(f'{method} {url} was refused with {response.status_code}')
+            raise ProviderUnavailable(f'{method} {url} was refused with {response.status_code}')
         if not isinstance(document, dict):
-            raise ProviderError(f'{method} {url} answered no JSON object')
+            raise ProviderUnavailable(f'{method} {url} answered no JSON object')
         return document
 
 

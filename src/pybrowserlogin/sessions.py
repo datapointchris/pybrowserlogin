@@ -107,31 +107,7 @@ class Sessions:
         timeout, has ended. A request on a live session moves its idle deadline,
         writing the store at most once per `TOUCH_INTERVAL`.
         """
-        secret = request.cookies.get(SESSION_COOKIE, '')
-        if not secret:
-            raise NoSession('the request carries no session cookie')
-        if header_value(request.headers, CSRF_HEADER) != CSRF_HEADER_VALUE:
-            raise NoCSRFHeader(f'the request carries the session cookie without the {CSRF_HEADER} header')
-
-        key = key_of(secret)
-        session = self.config.store.load_session(key)
-        if session is None:
-            raise NoSession('the session cookie names no session')
-        now = self.clock()
-        if now >= self.config.session_expires_at(session.created_at, session.seen_at):
-            try:
-                self.config.store.delete_session(key)
-            except Exception as error:
-                log.warning(f'could not delete an ended session: {error!r}')
-            raise NoSession('the session has ended')
-        if now - session.seen_at >= TOUCH_INTERVAL:
-            # The request is authenticated whether or not this lands. A failed
-            # write costs the session up to a TOUCH_INTERVAL of idle time.
-            try:
-                self.config.store.touch_session(key, now, self.config.session_expires_at(session.created_at, now))
-            except Exception as error:
-                log.warning(f"could not record a session's use: {error!r}")
-        return session.identity
+        return authenticate_from_store(self.config, self.clock, request)
 
     def logout(self, request: BrowserRequest) -> Answer:
         """End the session the request's cookie names, and clear the cookie. Serve it on POST.
@@ -148,14 +124,48 @@ class Sessions:
         It ends this API's session alone. The browser's session at the provider
         goes on, so the next login completes without asking the user anything.
         """
-        if header_value(request.headers, CSRF_HEADER) != CSRF_HEADER_VALUE:
-            raise NoCSRFHeader(f'the logout carries no {CSRF_HEADER} header')
-        if not (secret := request.cookies.get(SESSION_COOKIE, '')):
-            return Answer(204, (('Cache-Control', 'no-store'),))
-        lines = (('Cache-Control', 'no-store'), clear_cookie(SESSION_COOKIE, 'Strict'))
+        return logout_from_store(self.config, request)
+
+
+def authenticate_from_store(config: Config, clock: Callable[[], dt.datetime], request: BrowserRequest) -> Identity:
+    """`Sessions.authenticate`, which reads `config.store` and never the provider, so a `Connecting` calls it before it is ready."""
+    secret = request.cookies.get(SESSION_COOKIE, '')
+    if not secret:
+        raise NoSession('the request carries no session cookie')
+    if header_value(request.headers, CSRF_HEADER) != CSRF_HEADER_VALUE:
+        raise NoCSRFHeader(f'the request carries the session cookie without the {CSRF_HEADER} header')
+
+    key = key_of(secret)
+    session = config.store.load_session(key)
+    if session is None:
+        raise NoSession('the session cookie names no session')
+    now = clock()
+    if now >= config.session_expires_at(session.created_at, session.seen_at):
         try:
-            self.config.store.delete_session(key_of(secret))
-        except Exception:
-            log.exception('could not delete a session at logout; its cookie is cleared, and its timeouts end the row')
-            return Answer(503, lines)
-        return Answer(204, lines)
+            config.store.delete_session(key)
+        except Exception as error:
+            log.warning(f'could not delete an ended session: {error!r}')
+        raise NoSession('the session has ended')
+    if now - session.seen_at >= TOUCH_INTERVAL:
+        # The request is authenticated whether or not this lands. A failed
+        # write costs the session up to a TOUCH_INTERVAL of idle time.
+        try:
+            config.store.touch_session(key, now, config.session_expires_at(session.created_at, now))
+        except Exception as error:
+            log.warning(f"could not record a session's use: {error!r}")
+    return session.identity
+
+
+def logout_from_store(config: Config, request: BrowserRequest) -> Answer:
+    """`Sessions.logout`, which reads `config.store` and never the provider, so a `Connecting` calls it before it is ready."""
+    if header_value(request.headers, CSRF_HEADER) != CSRF_HEADER_VALUE:
+        raise NoCSRFHeader(f'the logout carries no {CSRF_HEADER} header')
+    if not (secret := request.cookies.get(SESSION_COOKIE, '')):
+        return Answer(204, (('Cache-Control', 'no-store'),))
+    lines = (('Cache-Control', 'no-store'), clear_cookie(SESSION_COOKIE, 'Strict'))
+    try:
+        config.store.delete_session(key_of(secret))
+    except Exception:
+        log.exception('could not delete a session at logout; its cookie is cleared, and its timeouts end the row')
+        return Answer(503, lines)
+    return Answer(204, lines)
