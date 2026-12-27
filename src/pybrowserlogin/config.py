@@ -84,7 +84,9 @@ class Config:
             problems.append('client_secret is empty, and RFC 10017 requires a confidential client')
         if self.idle_timeout <= dt.timedelta(0) or self.absolute_timeout <= dt.timedelta(0):
             problems.append('idle_timeout and absolute_timeout must be positive')
-        if 'openid' not in self.scopes:
+        if isinstance(self.scopes, str):
+            problems.append(f"scopes is the one string {self.scopes!r}; give each scope as its own item, as ('openid', 'profile')")
+        elif 'openid' not in self.scopes:
             problems.append('openid is not among the scopes, so the provider would issue no ID token')
         if problems:
             raise ValueError('pybrowserlogin: ' + '; '.join(problems))
