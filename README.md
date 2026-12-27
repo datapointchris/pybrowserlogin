@@ -83,7 +83,7 @@ def identity(request: Request) -> Identity:
     except NoCSRFHeader:
         raise HTTPException(403) from None  # a forged request, or a front end missing the header
     except Exception:
-        raise HTTPException(503) from None  # NotReady, or the store failed: neither says anything about the browser
+        raise HTTPException(503) from None  # the store failed, which says nothing about the browser
 
 
 @app.get('/api/items')
@@ -303,33 +303,32 @@ stay down past the provider's return.
 `Connecting(config)` reads nothing when it is built. `run(stop)` builds the
 `Sessions` in the background, retrying after each failure with a wait that
 doubles from a second to a minute. It blocks, so the lifespan in "Starting
-from scratch" starts it on a daemon thread, and sets `stop` at shutdown. Once
-`run` has built the `Sessions`, each method is that `Sessions`' own. Until
-then:
+from scratch" starts it on a daemon thread, and sets `stop` at shutdown.
 
-- `login` and `callback` answer a 503 page with `Retry-After: 30`. A callback
-  leaves its attempt and cookie, so a reload once the login is ready completes
-  it.
-- `authenticate` raises `NotReady` for a request presenting the session cookie
-  and the CSRF header, chained from the last reason `run` could not. A request
-  presenting no session is still `NoSession`, so an API that also takes bearer
-  tokens answers it with its 401 challenge. The cookie without the header is
-  still `NoCSRFHeader`.
-- `logout` answers a request holding a session with a 503 and
-  `Retry-After: 30`, and leaves the cookie in place, because the session may be
-  sound. Without the CSRF header it raises `NoCSRFHeader`, and a request
-  holding no session gets the 204 of any logout.
+Until `run` has built the `Sessions`, `login` and `callback` answer a 503 page
+with `Retry-After: 30`. A callback leaves its attempt and cookie, so a reload
+once the login is ready completes it. After that, both are the `Sessions`'
+own.
+
+`authenticate` and `logout` read the store and never the provider, so they
+answer as `Sessions`' own do from the start. A browser logged in before the
+API restarted keeps its pages through the outage, and can log out. A request
+presenting no session is `NoSession` as always, so an API that also takes
+bearer tokens answers it with its 401 challenge.
 
 `run` retries the provider alone. `Config` holds a store that is already
-built, and a store that opens nothing when built, as `SqliteStore` does, meets
-its database at the first request that needs it.
+built, so a store's own failure at start is the application's to handle.
+`SqliteStore` checks its tables when it is built, and raises where the
+database lacks them.
 
 `is_ready` is true once `run` has built the `Sessions`. Keep it out of a
 readiness probe where the API serves anything without the login, or a provider
 outage takes those routes down with it. `run` logs each failure to the
-`pybrowserlogin` logger: at ERROR where the discovery document rules this
-client out, and at WARNING where a retry may mend it. It logs
-`browser login ready` at INFO once it gets through.
+`pybrowserlogin` logger. A provider that cannot be reached, answers an error
+status or answers no JSON object logs at WARNING, because a retry may mend it.
+Every other failure logs at ERROR, such as a discovery document naming another
+issuer, because only a change to the `Config` or the provider mends it. `run`
+logs `browser login ready` at INFO once it gets through.
 
 ## Another web framework reaches the same methods through `BrowserRequest` and `Answer`
 

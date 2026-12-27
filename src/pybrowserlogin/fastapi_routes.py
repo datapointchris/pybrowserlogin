@@ -12,8 +12,7 @@ which FastAPI runs in its thread pool, because both are synchronous. The
 callback is served at `Config.redirect_url`'s path, which is the one the
 provider sends the browser to. The logout answers 403 without the CSRF header.
 Otherwise it clears the cookie, and answers 204, or 503 where the store could
-not delete the session row. A `Connecting` not ready yet answers a logout
-holding a session with a 503 that leaves the cookie in place.
+not delete the session row.
 """
 
 from __future__ import annotations

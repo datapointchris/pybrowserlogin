@@ -43,7 +43,6 @@ from pybrowserlogin.connecting import Connecting
 from pybrowserlogin.errors import BrowserLoginError
 from pybrowserlogin.errors import NoCSRFHeader
 from pybrowserlogin.errors import NoSession
-from pybrowserlogin.errors import NotReady
 from pybrowserlogin.errors import ProviderError
 from pybrowserlogin.sessions import Sessions
 from pybrowserlogin.store import Identity
@@ -69,7 +68,6 @@ __all__ = [
     'LoginAttempt',
     'NoCSRFHeader',
     'NoSession',
-    'NotReady',
     'ProviderError',
     'Session',
     'Sessions',

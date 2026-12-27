@@ -31,10 +31,12 @@ USER_AGENT = 'pybrowserlogin (+https://github.com/datapointchris/pybrowserlogin)
 ASYMMETRIC_ALGORITHMS = frozenset({'RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512', 'ES256', 'ES384', 'ES512', 'EdDSA'})
 
 
-class ProviderRefusesClient(ProviderError):
-    """A discovery document that rules this client out, which only a change at the provider mends.
+class ProviderUnavailable(ProviderError):
+    """The provider could not be reached, answered an error status, or answered no JSON object.
 
-    `Connecting.run` logs it at ERROR, where a failure a retry may mend is a WARNING.
+    A retry may mend it, as when a provider is restarting behind a proxy that
+    answers 502 or 404 meanwhile. So `Connecting.run` logs it at WARNING, and
+    every other failure at ERROR.
     """
 
 
@@ -94,8 +96,10 @@ class ProviderConnection:
                 timeout=PROVIDER_TIMEOUT_SECONDS,
                 follow_redirects=False,
             )
-        except (httpx2.HTTPError, httpx2.InvalidURL) as error:
+        except httpx2.InvalidURL as error:
             raise ProviderError(f'{method} {url} failed: {error}') from error
+        except httpx2.HTTPError as error:
+            raise ProviderUnavailable(f'{method} {url} failed: {error}') from error
         try:
             document = response.json()
         except ValueError:
@@ -104,9 +108,9 @@ class ProviderConnection:
             if isinstance(document, dict) and document.get('error'):
                 described = f'{document["error"]} {document.get("error_description", "")}'.strip()
                 raise ProviderError(f'{method} {url} was refused with {response.status_code}: {described}')
-            raise ProviderError(f'{method} {url} was refused with {response.status_code}')
+            raise ProviderUnavailable(f'{method} {url} was refused with {response.status_code}')
         if not isinstance(document, dict):
-            raise ProviderError(f'{method} {url} answered no JSON object')
+            raise ProviderUnavailable(f'{method} {url} answered no JSON object')
         return document
 
 
@@ -127,10 +131,10 @@ def discover(connection: ProviderConnection, issuer: str) -> ProviderMetadata:
         raise ProviderError(f'{issuer} advertises no {", ".join(missing)}')
     methods = document.get('token_endpoint_auth_methods_supported') or ['client_secret_basic']
     if 'client_secret_basic' not in methods:
-        raise ProviderRefusesClient(f'{issuer} does not accept client_secret_basic at its token endpoint, only {methods}')
+        raise ProviderError(f'{issuer} does not accept client_secret_basic at its token endpoint, only {methods}')
     algorithms = ASYMMETRIC_ALGORITHMS.intersection(document.get('id_token_signing_alg_values_supported') or ['RS256'])
     if not algorithms:
-        raise ProviderRefusesClient(f'{issuer} signs ID tokens with no asymmetric algorithm')
+        raise ProviderError(f'{issuer} signs ID tokens with no asymmetric algorithm')
     return ProviderMetadata(
         issuer=issuer,
         authorization_endpoint=document['authorization_endpoint'],
