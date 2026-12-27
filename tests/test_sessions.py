@@ -202,6 +202,14 @@ def test_the_csrf_header_is_checked_before_the_store_is_read() -> None:
         sessions.authenticate(PlainRequest(headers={'x-csrf': '1'}))
 
 
+def test_a_logout_the_store_fails_to_delete_still_clears_the_cookie() -> None:
+    sessions = Sessions.new(Provider().config(UnreadableStore()))
+    answer = sessions.logout(PlainRequest(cookies={SESSION_COOKIE: 'held'}, headers=WITH_CSRF))
+
+    assert answer.status == 503
+    assert answer.header('Set-Cookie').startswith(f'{SESSION_COOKIE}=; Path=/; Max-Age=0; Secure')
+
+
 def test_the_provider_refuses_a_whole_request_and_one_without_pkce() -> None:
     provider = Provider(push=True)
     request = {

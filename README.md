@@ -249,7 +249,12 @@ anything.
 `logout` deletes the session and clears the cookie, answering 204. Serve it on
 POST. It requires the CSRF header like any other request, and raises
 `NoCSRFHeader` without it, so a cross-site form cannot log anyone out. The
-FastAPI route answers that with 403, and a store failure with 503.
+FastAPI route answers that with 403.
+
+Where the store cannot delete the session, `logout` still clears the cookie and
+answers 503. The user asked for this browser to hold no session, which matters
+most on a shared machine. The row left behind names a secret no browser holds,
+and its timeouts end it.
 
 It does not end the user's session at the provider. Where the provider still
 holds one, the next login completes without asking anything. Ending that

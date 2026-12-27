@@ -10,12 +10,11 @@
 Each route is a plain `def`, which FastAPI runs in its thread pool, because
 `Sessions` is synchronous. The callback is served at `/api/auth/callback`, so
 `Config.redirect_url` ends in that path. The logout answers 403 without the CSRF
-header, 503 where the store fails, and 204 once the session row is gone.
+header. Otherwise it clears the cookie, and answers 204, or 503 where the store
+could not delete the session row.
 """
 
 from __future__ import annotations
-
-import logging
 
 from fastapi import APIRouter
 from fastapi import HTTPException
@@ -26,8 +25,6 @@ from .browser import CSRF_HEADER
 from .browser import Answer
 from .errors import NoCSRFHeader
 from .sessions import Sessions
-
-log = logging.getLogger(__name__)
 
 LOGIN_PATH = '/api/auth/login'
 CALLBACK_PATH = '/api/auth/callback'
@@ -53,9 +50,6 @@ def router(sessions: Sessions) -> APIRouter:
             answer = sessions.logout(request)
         except NoCSRFHeader:
             raise HTTPException(403, f'The request carries no {CSRF_HEADER} header') from None
-        except Exception:
-            log.exception('could not end a session')
-            raise HTTPException(503, 'The session could not be ended') from None
         return written(answer)
 
     return routes

@@ -138,8 +138,12 @@ class Sessions:
 
         Raises `NoCSRFHeader` where the header is missing, and does nothing
         then, so a cross-site form cannot log anyone out. A request with no
-        session is already logged out. Either way the answer is a 204. Any other
-        exception is the store failing, and the session goes on.
+        session is already logged out. Either way the answer is a 204.
+
+        Where the store cannot delete the session, the answer is a 503 that
+        still clears the cookie. A logout is the user saying this browser holds
+        no session, which matters most on a shared machine. A row whose secret
+        no browser holds lets nobody in, and its timeouts end it.
 
         It ends this API's session alone. The browser's session at the provider
         goes on, so the next login completes without asking the user anything.
@@ -148,5 +152,10 @@ class Sessions:
             raise NoCSRFHeader(f'the logout carries no {CSRF_HEADER} header')
         if not (secret := request.cookies.get(SESSION_COOKIE, '')):
             return Answer(204, (('Cache-Control', 'no-store'),))
-        self.config.store.delete_session(key_of(secret))
-        return Answer(204, (('Cache-Control', 'no-store'), clear_cookie(SESSION_COOKIE, 'Strict')))
+        lines = (('Cache-Control', 'no-store'), clear_cookie(SESSION_COOKIE, 'Strict'))
+        try:
+            self.config.store.delete_session(key_of(secret))
+        except Exception:
+            log.exception('could not delete a session at logout; its cookie is cleared, and its timeouts end the row')
+            return Answer(503, lines)
+        return Answer(204, lines)
