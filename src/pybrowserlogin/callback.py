@@ -45,7 +45,8 @@ def complete_login(
     browser that started it. Once the cookie matches, the cookie is cleared and
     the attempt taken, so a reload after a later refusal cannot complete the
     login. The refusal page then links to the attempt's `return_to` path, or to
-    / where no attempt was read.
+    / where no attempt was read. Where the store fails the take, the cookie
+    stays, and the page asks for a reload instead.
     """
     query = request.query_params
     again = '/'
@@ -64,8 +65,10 @@ def complete_login(
     try:
         attempt = config.store.take_login_attempt(key_of(state))
     except Exception:
+        # The attempt may still be in the store, so the cookie stays and a
+        # reload of this page tries the take again.
         log.exception('could not read a login attempt')
-        return refusal(503, 'The login could not be completed.', again, cleared)
+        return refusal(503, 'The login could not be completed just now. Reload this page to try again.', '')
     if attempt is None:
         log.warning('login refused: the attempt was already used or has expired')
         return refusal(400, 'This login was already completed or has expired.', again, cleared)

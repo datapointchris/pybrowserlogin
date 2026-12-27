@@ -84,6 +84,9 @@ Every module sits under `src/pybrowserlogin/`, and the tests under `tests/`.
   provider cannot be read at start.
 - `testing.Provider` ships in the package, where gobrowserlogin keeps its
   provider in a test file no adopter can import.
+- When the store fails as the callback takes the attempt, the attempt cookie
+  stays, so a reload can still finish the login. gobrowserlogin clears the
+  cookie before the take, and loses that login.
 
 ## The tests run by hand before a commit
 

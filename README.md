@@ -213,7 +213,9 @@ attempt stays usable in the browser that started it. Once the cookie matches,
 `callback` clears it and takes the attempt, so a reload after a later refusal
 cannot complete the login. The refusal page therefore links to the attempt's
 `return_to` path, or to `/` where no attempt was read. The front end there
-answers its next 401 by starting a new login.
+answers its next 401 by starting a new login. Where the store fails as the
+attempt is taken, the cookie stays, and the page asks for a reload, which tries
+the take again.
 
 ## `authenticate` — one cookie, one header, and nothing a script can read
 
