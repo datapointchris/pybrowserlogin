@@ -113,6 +113,19 @@ def test_a_browser_logs_in_logs_out_and_a_forged_callback_takes_no_attempt(datab
     assert copy.get('/api/me', headers=WITH_CSRF).status_code == 401, 'a copy of the cookie taken before logout names nothing after it'
 
 
+def test_an_api_serving_its_routes_under_api_v1_logs_a_browser_in_and_out(database) -> None:
+    provider = Provider(redirect_url='https://app.example/api/v1/auth/callback')
+    app = FastAPI()
+    app.include_router(
+        router(Sessions.new(provider.config(database.store())), login_path='/api/v1/auth/login', logout_path='/api/v1/auth/logout')
+    )
+    tab = browser(app)
+
+    to_provider = tab.get('/api/v1/auth/login', params={'return_to': '/trips'}).headers['location']
+    assert tab.get(provider.approve(to_provider)).headers['location'] == '/trips'
+    assert tab.post('/api/v1/auth/logout', headers=WITH_CSRF).status_code == 204
+
+
 def test_two_tabs_logging_in_at_once_stay_apart(database) -> None:
     provider = Provider()
     tabs = browser(app_for(Sessions.new(provider.config(database.store()))))

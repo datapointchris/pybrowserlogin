@@ -61,7 +61,7 @@ sessions = Sessions.new(
 )
 
 app = FastAPI()
-app.include_router(router(sessions))  # GET /api/auth/login, GET /api/auth/callback, POST /api/auth/logout
+app.include_router(router(sessions))  # GET /api/auth/login, GET at redirect_url's path, POST /api/auth/logout
 
 
 def identity(request: Request) -> Identity:
@@ -83,6 +83,12 @@ def items(who: Identity = Depends(identity)) -> list[dict]:
 `Sessions.new` reads the provider's discovery document, so it raises
 `ProviderError` where the provider cannot be read. `Config` checks its fields
 as it is built, and raises `ValueError` naming each problem.
+
+`router` serves the callback at `redirect_url`'s path, so the provider's
+redirect always reaches it. Mount the router with no prefix, because a prefix
+moves the callback off that path. An API whose routes live under a prefix
+passes the other two paths whole:
+`router(sessions, login_path='/api/v1/auth/login', logout_path='/api/v1/auth/logout')`.
 
 `authenticate` authenticates a script's request, which carries the CSRF
 header. A navigation cannot carry it. So the login and callback routes, the
