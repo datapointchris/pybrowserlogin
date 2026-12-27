@@ -1,0 +1,89 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+# Two pushes to main inside one run's window would otherwise race, because
+# both runs resolve the same next version from the same newest tag.
+# Never cancel-in-progress: a canceled release can leave a tag with no release.
+# A newer push replaces a waiting run, so a burst of pushes releases once.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  # Without this, release publishes whatever is on main, tested or not.
+  validate:
+    uses: ./.github/workflows/validate.yml
+    permissions:
+      actions: write
+      contents: read
+      id-token: write
+
+  cross-platform:
+    uses: ./.github/workflows/cross-platform.yml
+
+  release:
+    needs: [validate, cross-platform]
+    uses: datapointchris/reusable-workflows/.github/workflows/python-semantic-release.yml@v1
+    permissions:
+      contents: write
+
+  # Builds at the new tag, with no id-token permission, so nothing this job
+  # installs can mint the upload credential. The version is read from the tag,
+  # so a build anywhere else names the previous release plus a distance.
+  build:
+    needs: release
+    if: needs.release.outputs.released == 'true'
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release.outputs.tag }}
+
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          version: "0.12.24"
+
+      - run: uv build
+
+      # A version cannot be replaced once uploaded, only yanked, so the sdist
+      # and wheel are checked before anything is irreversible.
+      - run: uv run --no-project --with twine==7.0.0 twine check dist/*
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+
+  # A Trusted Publisher names this file and the pypi environment, and cannot
+  # name a reusable workflow, so the upload stays here. It runs only
+  # `uv publish` on what the build job checked. PyPI accepts a second upload
+  # of an identical file, so a re-run finishes a partial upload.
+  publish:
+    needs: [release, build]
+    if: needs.release.outputs.released == 'true'
+    runs-on: ubuntu-26.04
+    environment:
+      name: pypi
+      url: https://pypi.org/p/pybrowserlogin
+    permissions:
+      # Trusted Publishing. No API token is stored in this repository; PyPI
+      # accepts a short-lived OIDC credential from this workflow.
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          version: "0.12.24"
+
+      - name: Publish to PyPI
+        run: uv publish
