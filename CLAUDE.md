@@ -60,7 +60,9 @@ Every module sits under `src/pybrowserlogin/`, and the tests under `tests/`.
 - **Every request to the provider goes through `ProviderConnection.send`.** It
   sets the timeout, the User-Agent and the refusal to follow a redirect on the
   request itself, so a client the caller passes carries them too. PyJWT never
-  fetches keys itself.
+  fetches keys itself. ruff's `banned-api` in `pyproject.toml` refuses `httpx2`
+  outside `provider.py`, `config.py`, `testing.py` and `tests/test_sessions.py`,
+  and refuses `PyJWKClient` everywhere.
 - **`authenticate` and `logout` never wait on the provider.** Both read the
   store alone, through `authenticate_from_store` and `logout_from_store`,
   which `Sessions` and `Connecting` both call. A browser logged in before a

@@ -117,12 +117,30 @@ select = [
 ignore = [
     "SIM108",  # ternary operator — often less readable
 ]
+# Every request to the provider goes through ProviderConnection.send, which sets
+# the timeout, the User-Agent and the refusal to follow a redirect. banned-api
+# below refuses httpx2 anywhere else, and PyJWT's own key fetching everywhere.
+# The files allowed httpx2 are named, each by itself.
+extend-select = ["TID251"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"httpx2".msg = "Send provider requests through pybrowserlogin.provider.ProviderConnection.send."
+"jwt.PyJWKClient".msg = "Read the ID token's keys through ProviderConnection, as callback.py does."
+"jwt.jwks_client".msg = "Read the ID token's keys through ProviderConnection, as callback.py does."
 
 [tool.ruff.lint.isort]
 force-single-line = true
 
 [tool.ruff.lint.per-file-ignores]
 "__init__.py" = ["F401"]
+# The door itself.
+"src/pybrowserlogin/provider.py" = ["TID251"]
+# Names httpx2.Client as the type of Config.http_client, and sends nothing.
+"src/pybrowserlogin/config.py" = ["TID251"]
+# The in-process provider, answering through an httpx2.MockTransport.
+"src/pybrowserlogin/testing.py" = ["TID251"]
+# A transport that refuses every connection, standing in for a provider outage.
+"tests/test_sessions.py" = ["TID251"]
 
 [tool.ruff.lint.flake8-import-conventions]
 banned-from = ["datetime", "pyspark.sql.functions", "pyspark.sql.types"]
